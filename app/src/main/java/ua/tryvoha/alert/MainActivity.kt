@@ -52,7 +52,7 @@ private val Green = Color(0xFF38C98A)
 private const val ALERTS_PROXY_URL = "https://udwbrzpezggyhtapihvq.supabase.co/functions/v1/ukraine-alerts-shared"
 private const val SUPABASE_PUBLISHABLE_KEY = "sb_publishable__bDuCvZn1mwhhgCGxvO59A_s8lc7-i4"
 
-data class Region(val name: String, val active: Boolean = false, val threats: List<String> = emptyList(), val sources: List<String> = emptyList())
+data class Region(val name: String, val active: Boolean = false, val threats: List<String> = emptyList(), val sources: List<String> = emptyList(), val known: Boolean = false)
 data class SourceState(val name: String, val ok: Boolean, val error: String, val count: Int)
 
 private val regionNames = listOf(
@@ -137,7 +137,7 @@ private fun TryvohaApp(context: MainActivity) {
             }
             regions = regionNames.map { base ->
                 val match = active.keys.firstOrNull { it.contains(base, true) || base.contains(it, true) }
-                Region(base, match != null, match?.let { active[it]?.toList() } ?: emptyList(), match?.let { sourceMap[it]?.toList() } ?: emptyList())
+                Region(base, match != null, match?.let { active[it]?.toList() } ?: emptyList(), match?.let { sourceMap[it]?.toList() } ?: emptyList(), true)
             }
             val sourceArray = result.optJSONArray("source_status") ?: org.json.JSONArray()
             sources = (0 until sourceArray.length()).mapNotNull { i ->
@@ -246,7 +246,7 @@ private fun MapView(regions: List<Region>, modifier: Modifier = Modifier) {
     val mapState = remember { mutableStateOf<android.webkit.WebView?>(null) }
     val stateJson = remember(regions) {
         val obj = JSONObject()
-        regions.forEach { obj.put(it.name, it.active) }
+        regions.forEach { obj.put(it.name, if (it.known) it.active else "unknown") }
         obj.toString()
     }
     AndroidView(modifier = modifier.fillMaxWidth(), factory = { ctx ->
@@ -275,7 +275,7 @@ private fun RegionScreen(regions: List<Region>) {
                         if (r.active) Text(r.threats.joinToString(), color = Muted, fontSize = 10.sp)
                         if (r.sources.isNotEmpty()) Text("Джерела: " + r.sources.joinToString(), color = Muted, fontSize = 9.sp)
                     }
-                    Text(if (r.active) "ТРИВОГА" else "НЕМАЄ ДАНИХ / СПОКІЙ", color = if (r.active) Red else Green, fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                    Text(if (r.active) "ТРИВОГА" else if (r.known) "СПОКІЙ" else "НЕМАЄ ДАНИХ", color = if (r.active) Red else if (r.known) Green else Muted, fontWeight = FontWeight.Bold, fontSize = 9.sp)
                 }
             }
         }
