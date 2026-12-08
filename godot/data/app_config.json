@@ -1,0 +1,6 @@
+{
+  "feed_url": "",
+  "refresh_interval_seconds": 60,
+  "stale_after_minutes": 10,
+  "show_approximate_region_distance": true
+}
