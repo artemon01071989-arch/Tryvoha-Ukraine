@@ -8,7 +8,7 @@ const MUTED := Color("#AAA69D")
 const ALERT := Color("#D94B4B")
 const SAFE := Color("#3A9D72")
 
-var feed_url := ""
+var feed_url := "https://api.alerts.in.ua/v1/alerts/active.json"
 var api_token := ""
 var last_updated := ""
 var source_name := ""
@@ -217,18 +217,66 @@ func _request_feed() -> void:
 		updated_label.text = "Не вдалося запустити запит. Код: " + str(err)
 
 func _on_feed_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	if result != HTTPRequest.RESULT_SUCCESS or response_code < 200 or response_code >= 300:
-		updated_label.text = "Немає зв'язку з джерелом. Оновлення не отримано."
+	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+		updated_label.text = "API недоступне або повернуло помилку (%d). Дані не оновлено." % response_code
 		return
 	var parsed = JSON.parse_string(body.get_string_from_utf8())
-	if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("regions") or typeof(parsed["regions"]) != TYPE_ARRAY:
-		updated_label.text = "Невідомий формат відповіді. Дані відхилено."
+	if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("alerts") or typeof(parsed["alerts"]) != TYPE_ARRAY:
+		updated_label.text = "Невідомий формат alerts.in.ua. Дані не оновлено."
 		return
-	regions = parsed["regions"]
-	last_updated = str(parsed.get("updated_at", ""))
-	source_name = str(parsed.get("source_name", "Перевірене джерело"))
-	updated_label.text = "Джерело: %s • Оновлено: %s" % [source_name, last_updated]
+	var active_by_region: Dictionary = {}
+	for alert_data in parsed["alerts"]:
+		if typeof(alert_data) != TYPE_DICTIONARY:
+			continue
+		var region_name := str(alert_data.get("location_oblast", alert_data.get("location_title", "")))
+		if region_name.is_empty():
+			continue
+		var threat_names: Array[String] = []
+		for threat in alert_data.get("threats", []):
+			if typeof(threat) == TYPE_DICTIONARY:
+				threat_names.append(str(threat.get("threat_type", "other")))
+		if not active_by_region.has(region_name):
+			active_by_region[region_name] = {"status": "alert", "threat_types": threat_names}
+		else:
+			var existing: Dictionary = active_by_region[region_name]
+			for threat_name in threat_names:
+				if not existing["threat_types"].has(threat_name):
+					existing["threat_types"].append(threat_name)
+	regions = _build_region_statuses(active_by_region)
+	source_name = "alerts.in.ua API"
+	last_updated = Time.get_datetime_string_from_system(true)
+	updated_label.text = "Джерело: %s • Перевірено: %s" % [source_name, last_updated]
 	_render_regions()
+
+func _build_region_statuses(active_by_region: Dictionary) -> Array:
+	var directory := [
+		["Вінницька область", 49.23, 28.47], ["Волинська область", 50.75, 25.34],
+		["Дніпропетровська область", 48.46, 35.05], ["Донецька область", 48.02, 37.80],
+		["Житомирська область", 50.25, 28.66], ["Закарпатська область", 48.62, 22.30],
+		["Запорізька область", 47.84, 35.14], ["Івано-Франківська область", 48.92, 24.71],
+		["Київська область", 50.45, 30.52], ["Кіровоградська область", 48.51, 32.26],
+		["Луганська область", 48.57, 39.31], ["Львівська область", 49.84, 24.03],
+		["Миколаївська область", 46.97, 31.99], ["Одеська область", 46.48, 30.73],
+		["Полтавська область", 49.59, 34.55], ["Рівненська область", 50.62, 26.25],
+		["Сумська область", 50.91, 34.80], ["Тернопільська область", 49.55, 25.59],
+		["Харківська область", 49.99, 36.23], ["Херсонська область", 46.64, 32.62],
+		["Хмельницька область", 49.42, 26.99], ["Черкаська область", 49.44, 32.06],
+		["Чернівецька область", 48.29, 25.94], ["Чернігівська область", 51.50, 31.29],
+		["м. Київ", 50.45, 30.52], ["Автономна Республіка Крим", 44.95, 34.10],
+		["м. Севастополь", 44.62, 33.53]
+	]
+	var result: Array = []
+	for entry in directory:
+		var name: String = entry[0]
+		var matched := {}
+		for active_name in active_by_region.keys():
+			if str(active_name).to_lower().contains(name.to_lower()) or name.to_lower().contains(str(active_name).to_lower()):
+				matched = active_by_region[active_name]
+				break
+		var status := "alert" if not matched.is_empty() else "all_clear"
+		var types: Array = matched.get("threat_types", []) if not matched.is_empty() else []
+		result.append({"name": name, "status": status, "threat_types": types, "centroid": {"lat": entry[1], "lon": entry[2]}})
+	return result
 
 func _clear_regions() -> void:
 	for child in region_list.get_children():
