@@ -1,0 +1,305 @@
+extends Control
+
+const BG := Color("#0B0B0D")
+const PANEL := Color("#17171B")
+const GOLD := Color("#E9B949")
+const WHITE := Color("#F5F2EA")
+const MUTED := Color("#AAA69D")
+const ALERT := Color("#D94B4B")
+const SAFE := Color("#3A9D72")
+
+var feed_url := ""
+var api_token := ""
+var last_updated := ""
+var source_name := ""
+var regions: Array = []
+var user_lat := 50.6199
+var user_lon := 26.2516
+var has_user_location := false
+var status_label: Label
+var updated_label: Label
+var region_list: VBoxContainer
+var url_input: LineEdit
+var token_input: LineEdit
+var lat_input: LineEdit
+var lon_input: LineEdit
+var http: HTTPRequest
+
+func _ready() -> void:
+	_build_ui()
+	_load_config()
+	_show_no_source()
+
+func _build_ui() -> void:
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(scroll)
+	var page := VBoxContainer.new()
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 14)
+	scroll.add_child(page)
+	var header := Label.new()
+	header.text = "ТРИВОГА ДЛЯ УКРАЇНИ"
+	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.add_theme_color_override("font_color", GOLD)
+	header.add_theme_font_size_override("font_size", 25)
+	page.add_child(header)
+	var subtitle := Label.new()
+	subtitle.text = "ОФІЦІЙНІ ПОВІДОМЛЕННЯ • БЕЗПЕКА ПОНАД УСЕ"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.add_theme_color_override("font_color", MUTED)
+	subtitle.add_theme_font_size_override("font_size", 11)
+	page.add_child(subtitle)
+	var status_panel := _panel()
+	page.add_child(status_panel)
+	status_label = Label.new()
+	status_label.text = "ДЖЕРЕЛО ДАНИХ НЕ ПІДКЛЮЧЕНО"
+	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_label.add_theme_color_override("font_color", GOLD)
+	status_label.add_theme_font_size_override("font_size", 20)
+	status_panel.add_child(status_label)
+	updated_label = Label.new()
+	updated_label.text = "Немає підтверджених актуальних даних"
+	updated_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	updated_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	updated_label.add_theme_color_override("font_color", MUTED)
+	status_panel.add_child(updated_label)
+	var refresh := Button.new()
+	refresh.text = "ОНОВИТИ ДАНІ"
+	_style_button(refresh, GOLD)
+	refresh.pressed.connect(_request_feed)
+	page.add_child(refresh)
+	page.add_child(_heading("СТАН ОБЛАСТЕЙ УКРАЇНИ"))
+	region_list = VBoxContainer.new()
+	region_list.add_theme_constant_override("separation", 8)
+	page.add_child(region_list)
+	page.add_child(_heading("МОЄ РОЗТАШУВАННЯ"))
+	var location_note := Label.new()
+	location_note.text = "Координати задаються добровільно. Відстань рахується лише до географічного центру області з офіційною тривогою, а не до повітряної цілі."
+	location_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	location_note.add_theme_color_override("font_color", MUTED)
+	page.add_child(location_note)
+	lat_input = _line_edit("Широта, наприклад 50.6199")
+	lon_input = _line_edit("Довгота, наприклад 26.2516")
+	page.add_child(lat_input)
+	page.add_child(lon_input)
+	var save_location := Button.new()
+	save_location.text = "ЗБЕРЕГТИ КООРДИНАТИ"
+	_style_button(save_location, PANEL)
+	save_location.pressed.connect(_save_location)
+	page.add_child(save_location)
+	page.add_child(_heading("ПІДКЛЮЧЕННЯ ДЖЕРЕЛА"))
+	var api_note := Label.new()
+	api_note.text = "Потрібна HTTPS-адреса офіційного або авторизованого API регіональних тривог. Токен зберігається локально й не має потрапляти до GitHub."
+	api_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	api_note.add_theme_color_override("font_color", MUTED)
+	page.add_child(api_note)
+	url_input = _line_edit("HTTPS URL API")
+	page.add_child(url_input)
+	token_input = _line_edit("API token (якщо потрібен)")
+	token_input.secret = true
+	page.add_child(token_input)
+	var save_api := Button.new()
+	save_api.text = "ЗБЕРЕГТИ НАЛАШТУВАННЯ API"
+	_style_button(save_api, PANEL)
+	save_api.pressed.connect(_save_api)
+	page.add_child(save_api)
+	var disclaimer := Label.new()
+	disclaimer.text = "Застосунок не замінює сирени, ДСНС та повідомлення ОВА. Під час тривоги негайно прямуйте до укриття. Точні координати, курси та маршрути повітряних цілей не відображаються."
+	disclaimer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	disclaimer.add_theme_color_override("font_color", GOLD)
+	page.add_child(disclaimer)
+	http = HTTPRequest.new()
+	http.timeout = 15.0
+	add_child(http)
+	http.request_completed.connect(_on_feed_completed)
+
+func _panel() -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _style(PANEL, 14, 16))
+	return p
+
+func _style(color: Color, radius: int, padding: int) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = color
+	s.corner_radius_top_left = radius
+	s.corner_radius_top_right = radius
+	s.corner_radius_bottom_left = radius
+	s.corner_radius_bottom_right = radius
+	s.content_margin_left = padding
+	s.content_margin_right = padding
+	s.content_margin_top = padding
+	s.content_margin_bottom = padding
+	return s
+
+func _heading(value: String) -> Label:
+	var l := Label.new()
+	l.text = value
+	l.add_theme_color_override("font_color", GOLD)
+	l.add_theme_font_size_override("font_size", 17)
+	return l
+
+func _line_edit(placeholder: String) -> LineEdit:
+	var e := LineEdit.new()
+	e.placeholder_text = placeholder
+	e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	e.add_theme_color_override("font_color", WHITE)
+	e.add_theme_stylebox_override("normal", _style(PANEL, 8, 10))
+	e.add_theme_stylebox_override("focus", _style(PANEL, 8, 10))
+	return e
+
+func _style_button(button: Button, color: Color) -> void:
+	button.custom_minimum_size.y = 48
+	button.add_theme_color_override("font_color", WHITE if color == PANEL else BG)
+	button.add_theme_stylebox_override("normal", _style(color, 10, 10))
+	button.add_theme_stylebox_override("hover", _style(color.lightened(0.12), 10, 10))
+	button.add_theme_stylebox_override("pressed", _style(color.darkened(0.12), 10, 10))
+
+func _load_config() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://settings.cfg") == OK:
+		feed_url = str(cfg.get_value("feed", "url", ""))
+		api_token = str(cfg.get_value("feed", "token", ""))
+		user_lat = float(cfg.get_value("location", "lat", 50.6199))
+		user_lon = float(cfg.get_value("location", "lon", 26.2516))
+		has_user_location = bool(cfg.get_value("location", "enabled", false))
+	url_input.text = feed_url
+	token_input.text = api_token
+	lat_input.text = str(user_lat)
+	lon_input.text = str(user_lon)
+
+func _save_api() -> void:
+	feed_url = url_input.text.strip_edges()
+	api_token = token_input.text.strip_edges()
+	var cfg := ConfigFile.new()
+	cfg.load("user://settings.cfg")
+	cfg.set_value("feed", "url", feed_url)
+	cfg.set_value("feed", "token", api_token)
+	cfg.save("user://settings.cfg")
+	updated_label.text = "Налаштування збережено. Натисніть «Оновити дані»."
+
+func _save_location() -> void:
+	if not lat_input.text.is_valid_float() or not lon_input.text.is_valid_float():
+		updated_label.text = "Перевірте формат координат."
+		return
+	user_lat = float(lat_input.text)
+	user_lon = float(lon_input.text)
+	if absf(user_lat) > 90.0 or absf(user_lon) > 180.0:
+		updated_label.text = "Координати поза допустимим діапазоном."
+		return
+	has_user_location = true
+	var cfg := ConfigFile.new()
+	cfg.load("user://settings.cfg")
+	cfg.set_value("location", "lat", user_lat)
+	cfg.set_value("location", "lon", user_lon)
+	cfg.set_value("location", "enabled", true)
+	cfg.save("user://settings.cfg")
+	_render_regions()
+	updated_label.text = "Координати збережено локально."
+
+func _show_no_source() -> void:
+	status_label.text = "ДЖЕРЕЛО ДАНИХ НЕ ПІДКЛЮЧЕНО"
+	status_label.add_theme_color_override("font_color", GOLD)
+	updated_label.text = "Стан тривог невідомий. Налаштуйте перевірене джерело."
+	_clear_regions()
+	_add_region_message("Немає актуальних даних. Це не означає, що тривоги немає.")
+
+func _request_feed() -> void:
+	if feed_url.is_empty() or not feed_url.begins_with("https://"):
+		updated_label.text = "Спочатку вкажіть HTTPS-адресу авторизованого API."
+		return
+	var headers := PackedStringArray(["Accept: application/json"])
+	if not api_token.is_empty():
+		headers.append("Authorization: Bearer " + api_token)
+	var err := http.request(feed_url, headers, HTTPClient.METHOD_GET)
+	if err != OK:
+		updated_label.text = "Не вдалося запустити запит. Код: " + str(err)
+
+func _on_feed_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or response_code < 200 or response_code >= 300:
+		updated_label.text = "Немає зв'язку з джерелом. Оновлення не отримано."
+		return
+	var parsed = JSON.parse_string(body.get_string_from_utf8())
+	if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("regions") or typeof(parsed["regions"]) != TYPE_ARRAY:
+		updated_label.text = "Невідомий формат відповіді. Дані відхилено."
+		return
+	regions = parsed["regions"]
+	last_updated = str(parsed.get("updated_at", ""))
+	source_name = str(parsed.get("source_name", "Перевірене джерело"))
+	updated_label.text = "Джерело: %s • Оновлено: %s" % [source_name, last_updated]
+	_render_regions()
+
+func _clear_regions() -> void:
+	for child in region_list.get_children():
+		child.queue_free()
+
+func _add_region_message(message: String) -> void:
+	var l := Label.new()
+	l.text = message
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_color_override("font_color", MUTED)
+	region_list.add_child(l)
+
+func _render_regions() -> void:
+	_clear_regions()
+	if regions.is_empty():
+		_add_region_message("Джерело не надало переліку областей.")
+		return
+	var alert_count := 0
+	for item in regions:
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var name := str(item.get("name", "Невідома область"))
+		var state := str(item.get("status", "unknown"))
+		var threats: Array = item.get("threat_types", [])
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel", _style(PANEL, 8, 10))
+		var line := VBoxContainer.new()
+		row.add_child(line)
+		var title := Label.new()
+		title.text = name + " — " + _status_text(state)
+		title.add_theme_color_override("font_color", ALERT if state == "alert" else (SAFE if state == "all_clear" else GOLD))
+		line.add_child(title)
+		var detail := Label.new()
+		detail.text = "Категорія: " + _threat_text(threats)
+		detail.add_theme_color_override("font_color", MUTED)
+		line.add_child(detail)
+		if state == "alert":
+			alert_count += 1
+			if has_user_location and item.has("centroid"):
+				var center: Dictionary = item["centroid"]
+				if center.has("lat") and center.has("lon"):
+					var km := _distance_km(user_lat, user_lon, float(center["lat"]), float(center["lon"]))
+					var distance_label := Label.new()
+					distance_label.text = "До центру області: ≈ %.0f км (не до цілі)" % km
+					distance_label.add_theme_color_override("font_color", GOLD)
+					line.add_child(distance_label)
+		region_list.add_child(row)
+	status_label.text = "Є ТРИВОГИ У %d ОБЛАСТЯХ" % alert_count if alert_count > 0 else "СТАТУСИ ОТРИМАНО • ПЕРЕВІРТЕ ОНОВЛЕННЯ"
+	status_label.add_theme_color_override("font_color", ALERT if alert_count > 0 else SAFE)
+
+func _status_text(state: String) -> String:
+	match state:
+		"alert": return "ПОВІТРЯНА ТРИВОГА"
+		"all_clear": return "ВІДБІЙ"
+		_: return "СТАТУС НЕВІДОМИЙ"
+
+func _threat_text(types: Array) -> String:
+	var labels: Array[String] = []
+	for t in types:
+		match str(t):
+			"missile": labels.append("ракетна загроза")
+			"ballistic": labels.append("балістична загроза")
+			"uav": labels.append("БпЛА")
+			"aviation": labels.append("авіаційна загроза")
+			"other": labels.append("інша загроза")
+			_: labels.append("не уточнено")
+	return ", ".join(labels) if not labels.is_empty() else "не уточнено"
+
+func _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+	var radius := 6371.0
+	var dlat := deg_to_rad(lat2 - lat1)
+	var dlon := deg_to_rad(lon2 - lon1)
+	var a := sin(dlat / 2.0) * sin(dlat / 2.0) + cos(deg_to_rad(lat1)) * cos(deg_to_rad(lat2)) * sin(dlon / 2.0) * sin(dlon / 2.0)
+	return radius * 2.0 * atan2(sqrt(a), sqrt(1.0 - a))
