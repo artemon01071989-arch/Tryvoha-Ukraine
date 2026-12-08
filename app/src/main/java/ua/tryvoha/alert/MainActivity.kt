@@ -128,7 +128,10 @@ private fun TryvohaApp(context: MainActivity) {
                 val a = arr.optJSONObject(i) ?: continue
                 val name = a.optString("location_oblast").ifBlank { a.optString("location_title") }
                 if (name.isBlank()) continue
-                active.getOrPut(name) { linkedSetOf() }.add(a.optString("alert_type", "Повітряна тривога"))
+                val threatList = a.optJSONArray("threat_categories")
+                if (threatList != null && threatList.length() > 0) {
+                    for (j in 0 until threatList.length()) active.getOrPut(name) { linkedSetOf() }.add(threatList.optString(j))
+                } else active.getOrPut(name) { linkedSetOf() }.add(a.optString("alert_type", "Повітряна тривога"))
                 val src = a.optJSONArray("sources")
                 if (src != null) for (j in 0 until src.length()) sourceMap.getOrPut(name) { linkedSetOf() }.add(src.optString(j))
             }
