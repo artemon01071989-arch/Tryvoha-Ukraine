@@ -160,6 +160,7 @@ private fun TryvohaApp(context: MainActivity) {
             lastCount = count
         } catch (e: Exception) {
             status = "СТАН ТРИВОГ НЕВІДОМИЙ"
+            regions = regions.map { it.copy(known = false) }
             updated = "Оновлення не вдалося: ${e.message ?: "помилка мережі"}. Старі дані не є підтвердженням поточного стану."
         } finally { busy = false }
     }
