@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "description": "Нормалізований формат регіонального попередження. Не містить координат або маршрутів повітряних цілей.",
+  "example": {
+    "updated_at": "2026-12-08T15:00:00Z",
+    "source_name": "Назва офіційного/авторизованого джерела",
+    "regions": [
+      {
+        "id": "ua-56",
+        "name": "Рівненська область",
+        "status": "alert",
+        "threat_types": ["uav"],
+        "centroid": { "lat": 50.6199, "lon": 26.2516 },
+        "issued_at": "2026-12-08T14:55:00Z"
+      }
+    ]
+  },
+  "allowed_status_values": ["alert", "all_clear", "unknown"],
+  "allowed_threat_types": ["missile", "ballistic", "uav", "aviation", "other"],
+  "note": "Приклад структури, а не реальні поточні дані. Центр області використовується лише для приблизної довідкової відстані."
+}
