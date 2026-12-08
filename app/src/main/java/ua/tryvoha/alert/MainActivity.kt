@@ -114,7 +114,24 @@ private fun TryvohaApp(context: MainActivity) {
                 conn.setRequestProperty("Accept", "application/json")
                 conn.setRequestProperty("X-Client-App", "tryvoha-ukraine")
                 try {
-                    if (conn.responseCode != 200) throw Exception("HTTP ${conn.responseCode}")
+                    if (conn.responseCode != 200) {
+                        val errorText = try {
+                            conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        } catch (_: Exception) { "" }
+                        val serverMessage = try {
+                            JSONObject(errorText).optString("message").takeIf { it.isNotBlank() }
+                        } catch (_: Exception) { null }
+                        val serverCode = try {
+                            JSONObject(errorText).optString("error").takeIf { it.isNotBlank() }
+                        } catch (_: Exception) { null }
+                        val friendly = when (serverCode) {
+                            "SERVER_NOT_CONFIGURED" -> "Очікується токен alerts.in.ua. Після схвалення заявки додайте його в захищені секрети Supabase."
+                            "UPSTREAM_ERROR" -> "Сервіс alerts.in.ua тимчасово не повернув дані. Повторіть спробу пізніше."
+                            "FETCH_FAILED" -> "Немає зв’язку із сервісом alerts.in.ua. Перевірте інтернет."
+                            else -> serverMessage ?: "Сервер тимчасово недоступний (HTTP ${conn.responseCode})."
+                        }
+                        throw Exception(friendly)
+                    }
                     JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
                 } finally { conn.disconnect() }
             }
