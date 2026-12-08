@@ -38,13 +38,15 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.*
 
-private val Black = Color(0xFF0B0B0D)
-private val Panel = Color(0xFF19191E)
-private val Gold = Color(0xFFE9B949)
-private val White = Color(0xFFF5F2EA)
-private val Muted = Color(0xFFAAA69D)
-private val Red = Color(0xFFD94B4B)
-private val Green = Color(0xFF3A9D72)
+private val Black = Color(0xFF071426)
+private val Panel = Color(0xFF102744)
+private val Gold = Color(0xFFFFD43B)
+private val White = Color(0xFFF5F7FB)
+private val Muted = Color(0xFFB8C7D9)
+private val Red = Color(0xFFFF4D5A)
+private val Green = Color(0xFF36B37E)
+private const val ALERTS_PROXY_URL = "https://udwbrzpezggyhtapihvq.supabase.co/functions/v1/ukraine-alerts-shared"
+private const val SUPABASE_PUBLISHABLE_KEY = "sb_publishable__bDuCvZn1mwhhgCGxvO59A_s8lc7-i4"
 
 data class Region(val name: String, val lat: Double, val lon: Double, val active: Boolean = false, val threats: List<String> = emptyList())
 
@@ -95,23 +97,22 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TryvohaApp(context: MainActivity) {
     val prefs = remember { context.getSharedPreferences("tryvoha", Context.MODE_PRIVATE) }
-    var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
-    var showSettings by remember { mutableStateOf(false) }
     var regions by remember { mutableStateOf(regionBase) }
     var status by remember { mutableStateOf("ДАНІ ЩЕ НЕ ОТРИМАНО") }
-    var updated by remember { mutableStateOf("Підключіть API-токен у налаштуваннях") }
+    var updated by remember { mutableStateOf("Очікування даних із захищеного сервера") }
     var busy by remember { mutableStateOf(false) }
     var lastAlertCount by remember { mutableIntStateOf(-1) }
     val scope = rememberCoroutineScope()
 
     suspend fun refresh() {
-        if (token.isBlank()) { status = "ДЖЕРЕЛО НЕ ПІДКЛЮЧЕНО"; updated = "Потрібен персональний токен alerts.in.ua"; return }
         busy = true
         try {
             val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val conn = (URL("https://api.alerts.in.ua/v1/alerts/active.json").openConnection() as HttpURLConnection)
+                val conn = (URL(ALERTS_PROXY_URL).openConnection() as HttpURLConnection)
                 conn.connectTimeout = 12000; conn.readTimeout = 12000
-                conn.setRequestProperty("Authorization", "Bearer $token")
+                conn.setRequestProperty("apikey", SUPABASE_PUBLISHABLE_KEY)
+                conn.setRequestProperty("Accept", "application/json")
+                conn.setRequestProperty("X-Client-App", "tryvoha-ukraine")
                 try {
                     if (conn.responseCode != 200) throw Exception("HTTP ${conn.responseCode}")
                     JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
@@ -146,12 +147,12 @@ private fun TryvohaApp(context: MainActivity) {
         } finally { busy = false }
     }
 
-    LaunchedEffect(token) {
+    LaunchedEffect(Unit) {
         while (true) { refresh(); delay(60_000) }
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
-        background = Black, surface = Panel, primary = Gold, onPrimary = Black,
+        background = Black, surface = Panel, primary = Gold, onPrimary = Color(0xFF071426),
         onBackground = White, onSurface = White, error = Red
     )) {
         Surface(Modifier.fillMaxSize(), color = Black) {
@@ -159,9 +160,8 @@ private fun TryvohaApp(context: MainActivity) {
                 Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("ТРИВОГА ДЛЯ УКРАЇНИ", color = Gold, fontSize = 22.sp, fontWeight = FontWeight.Black)
-                        Text("ОФІЦІЙНІ РЕГІОНАЛЬНІ ПОПЕРЕДЖЕННЯ", color = Muted, fontSize = 10.sp)
+                        Text("ЄДИНА ІНФОРМАЦІЙНА СИСТЕМА • СИНЬО-ЖОВТИЙ СТИЛЬ", color = Muted, fontSize = 9.sp)
                     }
-                    IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "Налаштування", tint = Gold) }
                     IconButton(onClick = { scope.launch { refresh() } }, enabled = !busy) { Icon(Icons.Default.Refresh, "Оновити", tint = Gold) }
                 }
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -185,20 +185,6 @@ private fun TryvohaApp(context: MainActivity) {
                             }
                         }
                     }
-                }
-                if (showSettings) {
-                    AlertDialog(onDismissRequest = { showSettings = false }, containerColor = Panel,
-                        title = { Text("Налаштування API", color = Gold) },
-                        text = {
-                            Column {
-                                Text("Введіть власний персональний токен alerts.in.ua. Не публікуйте його та не надсилайте стороннім.", color = Muted, fontSize = 12.sp)
-                                Spacer(Modifier.height(10.dp))
-                                OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("API token") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                            }
-                        },
-                        confirmButton = { TextButton(onClick = { prefs.edit().putString("token", token.trim()).apply(); showSettings = false; scope.launch { refresh() } }) { Text("ЗБЕРЕГТИ", color = Gold) } },
-                        dismissButton = { TextButton(onClick = { showSettings = false }) { Text("СКАСУВАТИ", color = Muted) } }
-                    )
                 }
                 Text("Не замінює сирени та офіційні вказівки. Не використовуйте як єдине джерело безпеки. Точні координати й маршрути повітряних цілей не показуються.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(bottom = 8.dp))
             }
