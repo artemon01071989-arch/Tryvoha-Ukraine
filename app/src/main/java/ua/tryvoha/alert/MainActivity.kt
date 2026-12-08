@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,80 +17,72 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.math.*
 
-private val Black = Color(0xFF071426)
+private val Navy = Color(0xFF071426)
 private val Panel = Color(0xFF102744)
 private val Gold = Color(0xFFFFD43B)
 private val White = Color(0xFFF5F7FB)
 private val Muted = Color(0xFFB8C7D9)
-private val Red = Color(0xFFFF4D5A)
-private val Green = Color(0xFF36B37E)
+private val Red = Color(0xFFFF5364)
+private val Green = Color(0xFF38C98A)
 private const val ALERTS_PROXY_URL = "https://udwbrzpezggyhtapihvq.supabase.co/functions/v1/ukraine-alerts-shared"
 private const val SUPABASE_PUBLISHABLE_KEY = "sb_publishable__bDuCvZn1mwhhgCGxvO59A_s8lc7-i4"
 
-data class Region(val name: String, val lat: Double, val lon: Double, val active: Boolean = false, val threats: List<String> = emptyList())
+data class Region(val name: String, val active: Boolean = false, val threats: List<String> = emptyList(), val sources: List<String> = emptyList())
+data class SourceState(val name: String, val ok: Boolean, val error: String, val count: Int)
 
-private val regionBase = listOf(
-    Region("Вінницька область",49.23,28.47), Region("Волинська область",50.75,25.34),
-    Region("Дніпропетровська область",48.46,35.05), Region("Донецька область",48.02,37.80),
-    Region("Житомирська область",50.25,28.66), Region("Закарпатська область",48.62,22.30),
-    Region("Запорізька область",47.84,35.14), Region("Івано-Франківська область",48.92,24.71),
-    Region("Київська область",50.45,30.52), Region("Кіровоградська область",48.51,32.26),
-    Region("Луганська область",48.57,39.31), Region("Львівська область",49.84,24.03),
-    Region("Миколаївська область",46.97,31.99), Region("Одеська область",46.48,30.73),
-    Region("Полтавська область",49.59,34.55), Region("Рівненська область",50.62,26.25),
-    Region("Сумська область",50.91,34.80), Region("Тернопільська область",49.55,25.59),
-    Region("Харківська область",49.99,36.23), Region("Херсонська область",46.64,32.62),
-    Region("Хмельницька область",49.42,26.99), Region("Черкаська область",49.44,32.06),
-    Region("Чернівецька область",48.29,25.94), Region("Чернігівська область",51.50,31.29),
-    Region("м. Київ",50.45,30.52), Region("АР Крим",44.95,34.10), Region("м. Севастополь",44.62,33.53)
+private val regionNames = listOf(
+"Вінницька область","Волинська область","Дніпропетровська область","Донецька область","Житомирська область",
+"Закарпатська область","Запорізька область","Івано-Франківська область","Київська область","Кіровоградська область",
+"Луганська область","Львівська область","Миколаївська область","Одеська область","Полтавська область","Рівненська область",
+"Сумська область","Тернопільська область","Харківська область","Херсонська область","Хмельницька область",
+"Черкаська область","Чернівецька область","Чернігівська область","м. Київ","АР Крим","м. Севастополь"
 )
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        createChannel()
+        val channel = NotificationChannel("air_alerts", "Повітряні тривоги", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Регіональні офіційні попередження"
+            enableVibration(true)
+        }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         setContent { TryvohaApp(this) }
-    }
-    private fun createChannel() {
-        val channel = NotificationChannel("air_alerts", "Повітряні тривоги", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Сповіщення про регіональні повітряні загрози"
-            enableVibration(true)
-        }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
     fun notifyAlert(count: Int) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val n = NotificationCompat.Builder(this, "air_alerts")
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("ТРИВОГА ДЛЯ УКРАЇНИ")
-            .setContentText("Оновлено активні попередження: $count регіонів")
+            .setContentText("Нові регіональні попередження: $count областей")
             .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).build()
         getSystemService(NotificationManager::class.java).notify(1001, n)
     }
@@ -97,113 +91,234 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TryvohaApp(context: MainActivity) {
     val prefs = remember { context.getSharedPreferences("tryvoha", Context.MODE_PRIVATE) }
-    var regions by remember { mutableStateOf(regionBase) }
-    var status by remember { mutableStateOf("ДАНІ ЩЕ НЕ ОТРИМАНО") }
-    var updated by remember { mutableStateOf("Очікування даних із захищеного сервера") }
+    var regions by remember { mutableStateOf(regionNames.map { Region(it) }) }
+    var sources by remember { mutableStateOf(emptyList<SourceState>()) }
+    var status by remember { mutableStateOf("ОЧІКУВАННЯ ДАНИХ") }
+    var updated by remember { mutableStateOf("Підключення до сервера…") }
     var busy by remember { mutableStateOf(false) }
-    var lastAlertCount by remember { mutableIntStateOf(-1) }
+    var selected by remember { mutableIntStateOf(0) }
+    var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
+    var history by remember { mutableStateOf(prefs.getString("history", "")!!.split("\\n").filter { it.isNotBlank() }.take(30)) }
+    var lastCount by remember { mutableIntStateOf(-1) }
     val scope = rememberCoroutineScope()
 
     suspend fun refresh() {
+        if (busy) return
         busy = true
         try {
-            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val conn = (URL(ALERTS_PROXY_URL).openConnection() as HttpURLConnection)
+            val result = withContext(Dispatchers.IO) {
+                val conn = URL(ALERTS_PROXY_URL).openConnection() as HttpURLConnection
                 conn.connectTimeout = 12000; conn.readTimeout = 12000
                 conn.setRequestProperty("apikey", SUPABASE_PUBLISHABLE_KEY)
                 conn.setRequestProperty("Accept", "application/json")
                 conn.setRequestProperty("X-Client-App", "tryvoha-ukraine")
                 try {
-                    if (conn.responseCode != 200) {
-                        val errorText = try {
-                            conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                        } catch (_: Exception) { "" }
-                        val serverMessage = try {
-                            JSONObject(errorText).optString("message").takeIf { it.isNotBlank() }
-                        } catch (_: Exception) { null }
-                        val serverCode = try {
-                            JSONObject(errorText).optString("error").takeIf { it.isNotBlank() }
-                        } catch (_: Exception) { null }
-                        val friendly = when (serverCode) {
-                            "SERVER_NOT_CONFIGURED" -> "Очікується токен alerts.in.ua. Після схвалення заявки додайте його в захищені секрети Supabase."
-                            "UPSTREAM_ERROR" -> "Сервіс alerts.in.ua тимчасово не повернув дані. Повторіть спробу пізніше."
-                            "FETCH_FAILED" -> "Немає зв’язку із сервісом alerts.in.ua. Перевірте інтернет."
-                            else -> serverMessage ?: "Сервер тимчасово недоступний (HTTP ${conn.responseCode})."
-                        }
-                        throw Exception(friendly)
-                    }
-                    JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val json = JSONObject(body.ifBlank { "{}" })
+                    if (code !in 200..299) throw Exception(json.optString("message", "Немає відповіді від сервісів (HTTP $code)"))
+                    json
                 } finally { conn.disconnect() }
             }
-            val active = mutableMapOf<String, MutableSet<String>>()
-            val arr = result.optJSONArray("alerts") ?: throw Exception("Невідомий формат відповіді API")
+            val active = linkedMapOf<String, MutableSet<String>>()
+            val sourceMap = linkedMapOf<String, MutableSet<String>>()
+            val arr = result.optJSONArray("alerts") ?: org.json.JSONArray()
             for (i in 0 until arr.length()) {
                 val a = arr.optJSONObject(i) ?: continue
-                val name = a.optString("location_oblast", a.optString("location_title", ""))
+                val name = a.optString("location_oblast").ifBlank { a.optString("location_title") }
                 if (name.isBlank()) continue
-                val set = active.getOrPut(name) { mutableSetOf() }
-                val threats = a.optJSONArray("threats")
-                if (threats != null) for (j in 0 until threats.length()) {
-                    val t = threats.optJSONObject(j) ?: continue
-                    set.add(t.optString("threat_type", "інша загроза"))
-                }
-                if (set.isEmpty()) set.add(a.optString("alert_type", "повітряна тривога"))
+                active.getOrPut(name) { linkedSetOf() }.add(a.optString("alert_type", "Повітряна тривога"))
+                val src = a.optJSONArray("sources")
+                if (src != null) for (j in 0 until src.length()) sourceMap.getOrPut(name) { linkedSetOf() }.add(src.optString(j))
             }
-            regions = regionBase.map { base ->
-                val match = active.entries.firstOrNull { (key, _) -> key.contains(base.name, true) || base.name.contains(key, true) }
-                base.copy(active = match != null, threats = match?.value?.toList() ?: emptyList())
+            regions = regionNames.map { base ->
+                val match = active.keys.firstOrNull { it.contains(base, true) || base.contains(it, true) }
+                Region(base, match != null, match?.let { active[it]?.toList() } ?: emptyList(), match?.let { sourceMap[it]?.toList() } ?: emptyList())
+            }
+            val sourceArray = result.optJSONArray("source_status") ?: org.json.JSONArray()
+            sources = (0 until sourceArray.length()).mapNotNull { i ->
+                val s = sourceArray.optJSONObject(i) ?: return@mapNotNull null
+                SourceState(s.optString("name"), s.optBoolean("ok"), s.optString("error"), s.optInt("active_regions"))
             }
             val count = regions.count { it.active }
-            status = if (count > 0) "АКТИВНІ ПОПЕРЕДЖЕННЯ: $count" else "АКТИВНИХ ПОПЕРЕДЖЕНЬ НЕ ОТРИМАНО"
-            updated = "Джерело alerts.in.ua • ${java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss", java.util.Locale("uk","UA")).format(java.util.Date())}"
-            if (lastAlertCount >= 0 && count > lastAlertCount) context.notifyAlert(count)
-            lastAlertCount = count
+            status = when {
+                result.optBoolean("partial") -> "ЧАСТКОВІ ДАНІ • АКТИВНО: $count РЕГІОНІВ"
+                count > 0 -> "АКТИВНІ ПОПЕРЕДЖЕННЯ: $count"
+                else -> "АКТИВНИХ ПОПЕРЕДЖЕНЬ НЕ ОТРИМАНО"
+            }
+            updated = "Оновлено: " + (result.optString("updated_at").takeIf { it.isNotBlank() } ?: "час невідомий")
+            if (count > lastCount && lastCount >= 0 && notifications) context.notifyAlert(count)
+            if (count != lastCount) {
+                val line = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale("uk","UA")).format(java.util.Date()) + " • активних регіонів: $count"
+                history = (listOf(line) + history).take(30)
+                prefs.edit().putString("history", history.joinToString("\\n")).apply()
+            }
+            lastCount = count
         } catch (e: Exception) {
-            updated = "Не вдалося оновити дані: ${e.message ?: "помилка мережі"}. Попередній стан не вважайте актуальним."
             status = "СТАН ТРИВОГ НЕВІДОМИЙ"
+            updated = "Оновлення не вдалося: ${e.message ?: "помилка мережі"}. Старі дані не є підтвердженням поточного стану."
         } finally { busy = false }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) { refresh(); delay(60_000) }
-    }
+    LaunchedEffect(Unit) { while (true) { refresh(); delay(60_000) } }
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        background = Black, surface = Panel, primary = Gold, onPrimary = Color(0xFF071426),
-        onBackground = White, onSurface = White, error = Red
-    )) {
-        Surface(Modifier.fillMaxSize(), color = Black) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    MaterialTheme(colorScheme = darkColorScheme(background = Navy, surface = Panel, primary = Gold, onPrimary = Navy, onBackground = White, onSurface = White, error = Red)) {
+        Scaffold(
+            containerColor = Navy,
+            bottomBar = {
+                NavigationBar(containerColor = Panel, contentColor = Gold) {
+                    val labels = listOf("Огляд","Мапа","Області","Історія","Налаштування")
+                    val icons = listOf(Icons.Filled.Home, Icons.Filled.Map, Icons.Filled.Map, Icons.Filled.History, Icons.Filled.Settings)
+                    labels.forEachIndexed { index, label ->
+                        NavigationBarItem(selected = selected == index, onClick = { selected = index }, icon = { Icon(icons[index], label) }, label = { Text(label, fontSize = 9.sp) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Gold, selectedTextColor = Gold, indicatorColor = Navy, unselectedIconColor = Muted, unselectedTextColor = Muted))
+                    }
+                }
+            }
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 14.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("ТРИВОГА ДЛЯ УКРАЇНИ", color = Gold, fontSize = 22.sp, fontWeight = FontWeight.Black)
-                        Text("ЄДИНА ІНФОРМАЦІЙНА СИСТЕМА • СИНЬО-ЖОВТИЙ СТИЛЬ", color = Muted, fontSize = 9.sp)
+                        Text("ТРИВОГА ДЛЯ УКРАЇНИ", color = Gold, fontSize = 21.sp, fontWeight = FontWeight.Black)
+                        Text("РЕГІОНАЛЬНІ ПОПЕРЕДЖЕННЯ • УКРАЇНА", color = Muted, fontSize = 9.sp)
                     }
                     IconButton(onClick = { scope.launch { refresh() } }, enabled = !busy) { Icon(Icons.Default.Refresh, "Оновити", tint = Gold) }
                 }
-                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(status, color = if (regions.any { it.active }) Red else Gold, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(6.dp))
-                        Text(updated, color = Muted, fontSize = 11.sp)
-                        if (busy) { Spacer(Modifier.height(10.dp)); LinearProgressIndicator(Modifier.fillMaxWidth(), color = Gold) }
-                    }
+                when (selected) {
+                    0 -> OverviewScreen(status, updated, regions, sources, busy) { selected = 1 }
+                    1 -> MapScreen(regions)
+                    2 -> RegionScreen(regions)
+                    3 -> HistoryScreen(history)
+                    else -> SettingsScreen(notifications, { notifications = it; prefs.edit().putBoolean("notifications", it).apply() }, sources)
                 }
-                Text("СТАН ОБЛАСТЕЙ УКРАЇНИ", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
-                    items(regions) { r ->
-                        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(r.name, color = White, fontWeight = FontWeight.SemiBold)
-                                    Text(if (r.active) r.threats.joinToString().ifBlank { "Активне попередження" } else "Даних про активну тривогу не отримано", color = Muted, fontSize = 11.sp)
-                                }
-                                Text(if (r.active) "ТРИВОГА" else "—", color = if (r.active) Red else Green, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                        }
-                    }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusCard(status: String, updated: String, busy: Boolean) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(status, color = if (status.contains("АКТИВНІ") || status.contains("ТРИВОГА")) Red else Gold, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp)); Text(updated, color = Muted, fontSize = 10.sp)
+            if (busy) { Spacer(Modifier.height(10.dp)); LinearProgressIndicator(Modifier.fillMaxWidth(), color = Gold) }
+        }
+    }
+}
+@Composable
+private fun OverviewScreen(status: String, updated: String, regions: List<Region>, sources: List<SourceState>, busy: Boolean, openMap: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatusCard(status, updated, busy)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatCard("ТРИВОГА", regions.count { it.active }.toString(), Red, Modifier.weight(1f))
+            StatCard("БЕЗ АКТИВНОЇ", regions.count { !it.active }.toString(), Green, Modifier.weight(1f))
+            StatCard("ДЖЕРЕЛА", "${sources.count { it.ok }}/${sources.size}", Gold, Modifier.weight(1f))
+        }
+        Text("КАРТА УКРАЇНИ", color = Gold, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        MapView(regions, Modifier.weight(1f, fill = false).heightIn(min = 230.dp, max = 340.dp))
+        OutlinedButton(onClick = openMap, modifier = Modifier.fillMaxWidth()) { Text("ВІДКРИТИ МАПУ ОБЛАСТЕЙ") }
+        SourceSummary(sources)
+        Text("Важливо: застосунок не замінює сирени, офіційні повідомлення та вказівки служб. Перевіряйте стан укриття й реагуйте на офіційні сигнали.", color = Muted, fontSize = 10.sp)
+    }
+}
+@Composable
+private fun StatCard(title: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(12.dp)) {
+        Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, color = Muted, fontSize = 9.sp); Text(value, color = color, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+@Composable
+private fun MapScreen(regions: List<Region>) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("КАРТА ПОВІТРЯНИХ ПОПЕРЕДЖЕНЬ", color = Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text("Показано адміністративні області та їхній офіційний статус. Без геолокації повітряних цілей.", color = Muted, fontSize = 11.sp)
+        MapView(regions, Modifier.fillMaxWidth().weight(1f))
+    }
+}
+@Composable
+private fun MapView(regions: List<Region>, modifier: Modifier = Modifier) {
+    val mapState = remember { mutableStateOf<android.webkit.WebView?>(null) }
+    val stateJson = remember(regions) {
+        val obj = JSONObject()
+        regions.forEach { obj.put(it.name, it.active) }
+        obj.toString()
+    }
+    AndroidView(modifier = modifier.fillMaxWidth(), factory = { ctx ->
+        WebView(ctx).apply {
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            settings.javaScriptEnabled = true
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    view.evaluateJavascript("setAlerts(" + JSONObject.quote(stateJson) + ")", null)
                 }
-                Text("Не замінює сирени та офіційні вказівки. Не використовуйте як єдине джерело безпеки. Точні координати й маршрути повітряних цілей не показуються.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(bottom = 8.dp))
+            }
+            loadUrl("file:///android_asset/map.html")
+            mapState.value = this
+        }
+    }, update = { view -> view.evaluateJavascript("setAlerts(" + JSONObject.quote(stateJson) + ")", null) })
+}
+@Composable
+private fun RegionScreen(regions: List<Region>) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+        item { Text("СТАН ОБЛАСТЕЙ УКРАЇНИ", color = Gold, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(vertical = 8.dp)) }
+        items(regions) { r ->
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(r.name, color = White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        if (r.active) Text(r.threats.joinToString(), color = Muted, fontSize = 10.sp)
+                        if (r.sources.isNotEmpty()) Text("Джерела: " + r.sources.joinToString(), color = Muted, fontSize = 9.sp)
+                    }
+                    Text(if (r.active) "ТРИВОГА" else "НЕМАЄ ДАНИХ / СПОКІЙ", color = if (r.active) Red else Green, fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                }
+            }
+        }
+    }
+}
+@Composable
+private fun HistoryScreen(history: List<String>) {
+    Column {
+        Text("ІСТОРІЯ ОНОВЛЕНЬ", color = Gold, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(vertical = 10.dp))
+        if (history.isEmpty()) Text("Історія з’явиться після першого отримання даних.", color = Muted, fontSize = 12.sp)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            items(history) { line -> Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) { Text(line, color = White, modifier = Modifier.padding(12.dp), fontSize = 12.sp) } }
+        }
+    }
+}
+@Composable
+private fun SettingsScreen(notifications: Boolean, onNotifications: (Boolean) -> Unit, sources: List<SourceState>) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("НАЛАШТУВАННЯ", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text("Сповіщення", color = White, fontWeight = FontWeight.SemiBold); Text("Повідомляти про зміну кількості активних регіонів", color = Muted, fontSize = 10.sp) }
+                Switch(checked = notifications, onCheckedChange = onNotifications)
+            }
+        }
+        Text("СТАН ПІДКЛЮЧЕНЬ", color = Gold, fontWeight = FontWeight.Bold)
+        SourceSummary(sources)
+        Text("Оновлення автоматично приблизно раз на хвилину. Дані можуть затримуватися через роботу зовнішніх сервісів або інтернет.", color = Muted, fontSize = 11.sp)
+    }
+}
+@Composable
+private fun SourceSummary(sources: List<SourceState>) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("ДЖЕРЕЛА ІНФОРМАЦІЇ", color = Gold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            if (sources.isEmpty()) Text("Статус джерел ще не отримано.", color = Muted, fontSize = 11.sp)
+            sources.forEach { s ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (s.ok) "●" else "●", color = if (s.ok) Green else Red, fontSize = 14.sp)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(s.name, color = White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        if (!s.ok && s.error.isNotBlank()) Text(s.error, color = Muted, fontSize = 9.sp)
+                    }
+                    Text(if (s.ok) "ДОСТУПНЕ" else "НЕ ПІДКЛЮЧЕНО", color = if (s.ok) Green else Red, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
