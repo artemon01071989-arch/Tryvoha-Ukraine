@@ -24,6 +24,7 @@ var token_input: LineEdit
 var lat_input: LineEdit
 var lon_input: LineEdit
 var http: HTTPRequest
+var refresh_timer: Timer
 
 func _ready() -> void:
 	_build_ui()
@@ -114,6 +115,13 @@ func _build_ui() -> void:
 	http.timeout = 15.0
 	add_child(http)
 	http.request_completed.connect(_on_feed_completed)
+	refresh_timer = Timer.new()
+	refresh_timer.wait_time = 60.0
+	refresh_timer.autostart = true
+	add_child(refresh_timer)
+	refresh_timer.timeout.connect(_request_feed)
+	if not api_token.is_empty():
+		_request_feed()
 
 func _panel() -> PanelContainer:
 	var p := PanelContainer.new()
