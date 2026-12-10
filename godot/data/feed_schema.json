@@ -9,13 +9,43 @@
     "configured_sources": 3,
     "source_status": [
       {
+        "id": "alerts-in-ua",
         "name": "alerts.in.ua",
+        "source_class": "verified_public",
+        "official": false,
         "ok": true,
         "stale": false,
         "http_status": 200,
         "response_ms": 350,
         "active_regions": 1,
-        "error": null
+        "error": null,
+        "last_success_at": "2026-12-10T09:00:00Z"
+      },
+      {
+        "id": "kpszsu-telegram",
+        "name": "Повітряні Сили ЗСУ (@kpszsu)",
+        "source_class": "official",
+        "official": true,
+        "ok": false,
+        "stale": true,
+        "http_status": 0,
+        "response_ms": 0,
+        "active_regions": 0,
+        "error": "Очікує підключення дозволеного адаптера",
+        "last_success_at": null
+      },
+      {
+        "id": "ukraine-alarm-signal",
+        "name": "єТривога (@UkraineAlarmSignal)",
+        "source_class": "community",
+        "official": false,
+        "ok": false,
+        "stale": true,
+        "http_status": 0,
+        "response_ms": 0,
+        "active_regions": 0,
+        "error": "Додаткове джерело; очікує перевірки способу доступу",
+        "last_success_at": null
       }
     ],
     "alerts": [
@@ -39,6 +69,8 @@
     "Це лише приклад структури, не поточні дані.",
     "Якщо partial=true, області без активного запису мають статус unknown, а не all_clear.",
     "Якщо stale=true або сервер повернув помилку, не показувати кеш як актуальний.",
-    "Показувати лише узагальнені типи загроз по регіону; не додавати координати, траєкторії чи позиції об'єктів."
+    "Показувати лише узагальнені типи загроз по регіону; не додавати координати, траєкторії чи позиції об'єктів.",
+    "source_status може містити офіційні, перевірені публічні та спільнотні джерела; official=false для неурядових агрегаторів.",
+    "Канал Telegram у переліку configured_sources не означає фактичного підключення: потрібен дозволений адаптер, а стан показується в source_status."
   ]
 }
