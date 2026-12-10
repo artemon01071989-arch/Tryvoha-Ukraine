@@ -1,5 +1,7 @@
 extends Control
 
+const UkraineMap = preload("res://scripts/ukraine_map.gd")
+
 const BG := Color("#0B0B0D")
 const PANEL := Color("#17171B")
 const GOLD := Color("#E9B949")
@@ -21,6 +23,8 @@ var has_user_location := false
 var status_label: Label
 var updated_label: Label
 var region_list: VBoxContainer
+var map_control
+var map_detail_label: Label
 var lat_input: LineEdit
 var lon_input: LineEdit
 var http: HTTPRequest
@@ -71,6 +75,21 @@ func _build_ui() -> void:
 	_style_button(refresh, GOLD)
 	refresh.pressed.connect(_request_feed)
 	page.add_child(refresh)
+	page.add_child(_heading("ІНТЕРАКТИВНА КАРТА УКРАЇНИ"))
+	map_control = UkraineMap.new()
+	map_control.connect("region_selected", Callable(self, "_on_map_region_selected"))
+	page.add_child(map_control)
+	var map_legend := Label.new()
+	map_legend.text = "Червоний — тривога • зелений — відбій • жовтий — стан невідомий. Натисніть на область для деталей."
+	map_legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	map_legend.add_theme_color_override("font_color", MUTED)
+	page.add_child(map_legend)
+	map_detail_label = Label.new()
+	map_detail_label.text = "Оберіть область на карті."
+	map_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	map_detail_label.add_theme_color_override("font_color", GOLD)
+	page.add_child(map_detail_label)
+
 	page.add_child(_heading("СТАН ОБЛАСТЕЙ УКРАЇНИ"))
 	region_list = VBoxContainer.new()
 	region_list.add_theme_constant_override("separation", 8)
@@ -305,9 +324,22 @@ func _render_regions() -> void:
 					distance_label.add_theme_color_override("font_color", GOLD)
 					line.add_child(distance_label)
 		region_list.add_child(row)
+	if map_control != null:
+		map_control.set_statuses(regions)
 	status_label.text = "Є ТРИВОГИ У %d ОБЛАСТЯХ" % alert_count if alert_count > 0 else ("ЧАСТКОВІ ДАНІ • СТАН НЕ ВСІХ ОБЛАСТЕЙ ВІДОМИЙ" if feed_partial else "АКТИВНИХ ТРИВОГ НЕ ОТРИМАНО")
 	status_label.add_theme_color_override("font_color", ALERT if alert_count > 0 else (GOLD if feed_partial else SAFE))
 
+func _on_map_region_selected(region_name: String) -> void:
+	var lookup_name := region_name
+	if lookup_name == "Київ":
+		lookup_name = "м. Київ"
+	elif lookup_name == "Севастополь":
+		lookup_name = "м. Севастополь"
+	for item in regions:
+		if str(item.get("name", "")) == lookup_name:
+			map_detail_label.text = "%s — %s\nКатегорія: %s" % [region_name, _status_text(str(item.get("status", "unknown"))), _threat_text(item.get("threat_types", []))]
+			return
+	map_detail_label.text = region_name + " — статус не отримано."
 func _status_text(state: String) -> String:
 	match state:
 		"alert": return "ПОВІТРЯНА ТРИВОГА"
