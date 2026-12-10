@@ -238,10 +238,11 @@ private fun StatCard(title: String, value: String, color: Color, modifier: Modif
 }
 @Composable
 private fun MapScreen(regions: List<Region>) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("КАРТА ПОВІТРЯНИХ ПОПЕРЕДЖЕНЬ", color = Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        Text("Показано адміністративні області та їхній офіційний статус. Без геолокації повітряних цілей.", color = Muted, fontSize = 11.sp)
-        MapView(regions, Modifier.fillMaxWidth().weight(1f))
+        Text("Області України • червоний — тривога • сірий — немає даних", color = Muted, fontSize = 11.sp)
+        MapView(regions, Modifier.fillMaxWidth().weight(1f).padding(bottom = 8.dp))
+        Text("Типи загроз показуються у списку областей після отримання підтверджених даних. Карта не відображає координати чи маршрути цілей.", color = Muted, fontSize = 10.sp)
     }
 }
 @Composable
@@ -249,7 +250,14 @@ private fun MapView(regions: List<Region>, modifier: Modifier = Modifier) {
     val mapState = remember { mutableStateOf<android.webkit.WebView?>(null) }
     val stateJson = remember(regions) {
         val obj = JSONObject()
-        regions.forEach { obj.put(it.name, if (it.known) it.active else "unknown") }
+        regions.forEach { r ->
+            val item = JSONObject()
+            item.put("status", if (!r.known) "unknown" else if (r.active) "alert" else "clear")
+            val threats = org.json.JSONArray()
+            r.threats.forEach { threats.put(it) }
+            item.put("threats", threats)
+            obj.put(r.name, item)
+        }
         obj.toString()
     }
     AndroidView(modifier = modifier.fillMaxWidth(), factory = { ctx ->
