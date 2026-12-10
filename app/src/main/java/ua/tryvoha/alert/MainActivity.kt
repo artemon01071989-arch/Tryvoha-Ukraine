@@ -5,6 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import android.widget.Toast
 import android.os.Build
 import android.os.Bundle
 import android.webkit.WebView
@@ -41,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 private val Navy = Color(0xFF071426)
 private val Panel = Color(0xFF102744)
@@ -64,6 +68,9 @@ private val regionNames = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+    private var speech: TextToSpeech? = null
+    private var speechReady = false
+    private var selectedSpeechVoice = "female"
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,7 +82,42 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        selectedSpeechVoice = getSharedPreferences("tryvoha", Context.MODE_PRIVATE).getString("speech_voice", "female") ?: "female"
+        speech = TextToSpeech(this) { result ->
+            speechReady = result == TextToSpeech.SUCCESS
+            if (speechReady) {
+                speech?.language = Locale("uk", "UA")
+                applySpeechVoice(selectedSpeechVoice)
+            }
+        }
         setContent { TryvohaApp(this) }
+    }
+    private fun applySpeechVoice(kind: String): Boolean {
+        val engine = speech ?: return false
+        val voices = engine.voices ?: return false
+        val ukrainian = voices.filter { it.locale.language.equals("uk", true) }
+        val preferred = ukrainian.firstOrNull { voice ->
+            val description = (voice.name + " " + voice.features.joinToString(" ")).lowercase(Locale.ROOT)
+            if (kind == "female") listOf("female", "woman", "uk-f", "uk_f", "жін").any { it in description }
+            else listOf("male", "man", "uk-m", "uk_m", "чол").any { it in description }
+        }
+        if (preferred != null) return engine.setVoice(preferred) == TextToSpeech.SUCCESS
+        val defaultUkrainian = ukrainian.firstOrNull()
+        if (defaultUkrainian != null) engine.setVoice(defaultUkrainian)
+        return false
+    }
+    fun chooseSpeechVoice(kind: String) {
+        selectedSpeechVoice = kind
+        getSharedPreferences("tryvoha", Context.MODE_PRIVATE).edit().putString("speech_voice", kind).apply()
+        if (speechReady) {
+            val matched = applySpeechVoice(kind)
+            if (!matched) Toast.makeText(this, "У системному синтезаторі не знайдено окремий ${if (kind == "female") "жіночий" else "чоловічий"} український голос. Перевірте встановлені голоси в налаштуваннях Android.", Toast.LENGTH_LONG).show()
+        }
+    }
+    fun previewSpeech() {
+        if (!speechReady) { Toast.makeText(this, "Голосовий модуль ще завантажується", Toast.LENGTH_SHORT).show(); return }
+        applySpeechVoice(selectedSpeechVoice)
+        speech?.speak("Увага. Повітряна тривога. Перейдіть в укриття та стежте за офіційними повідомленнями.", TextToSpeech.QUEUE_FLUSH, null, "alert_voice_preview")
     }
     fun notifyAlert(count: Int) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -85,6 +127,16 @@ class MainActivity : ComponentActivity() {
             .setContentText("Нові регіональні попередження: $count областей")
             .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).build()
         getSystemService(NotificationManager::class.java).notify(1001, n)
+        if (speechReady) {
+            applySpeechVoice(selectedSpeechVoice)
+            speech?.speak("Увага. Нові регіональні попередження. Активних регіонів: $count. Стежте за офіційними повідомленнями та прямуйте в укриття за потреби.", TextToSpeech.QUEUE_ADD, null, "air_alert_$count")
+        }
+    }
+    override fun onDestroy() {
+        speech?.stop()
+        speech?.shutdown()
+        speech = null
+        super.onDestroy()
     }
 }
 
@@ -98,6 +150,7 @@ private fun TryvohaApp(context: MainActivity) {
     var busy by remember { mutableStateOf(false) }
     var selected by remember { mutableIntStateOf(0) }
     var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
+    var speechVoice by remember { mutableStateOf(prefs.getString("speech_voice", "female") ?: "female") }
     var history by remember { mutableStateOf(prefs.getString("history", "")!!.split("\\n").filter { it.isNotBlank() }.take(30)) }
     var lastCount by remember { mutableIntStateOf(-1) }
     val scope = rememberCoroutineScope()
@@ -195,7 +248,7 @@ private fun TryvohaApp(context: MainActivity) {
                     1 -> MapScreen(regions)
                     2 -> RegionScreen(regions)
                     3 -> HistoryScreen(history)
-                    else -> SettingsScreen(notifications, { notifications = it; prefs.edit().putBoolean("notifications", it).apply() }, sources)
+                    else -> SettingsScreen(notifications, { notifications = it; prefs.edit().putBoolean("notifications", it).apply() }, sources, speechVoice, { speechVoice = it; context.chooseSpeechVoice(it) }, { context.previewSpeech() })
                 }
             }
         }
@@ -304,13 +357,26 @@ private fun HistoryScreen(history: List<String>) {
     }
 }
 @Composable
-private fun SettingsScreen(notifications: Boolean, onNotifications: (Boolean) -> Unit, sources: List<SourceState>) {
+private fun SettingsScreen(notifications: Boolean, onNotifications: (Boolean) -> Unit, sources: List<SourceState>, speechVoice: String, onSpeechVoice: (String) -> Unit, onPreviewSpeech: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("НАЛАШТУВАННЯ", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
         Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text("Сповіщення", color = White, fontWeight = FontWeight.SemiBold); Text("Повідомляти про зміну кількості активних регіонів", color = Muted, fontSize = 10.sp) }
                 Switch(checked = notifications, onCheckedChange = onNotifications)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("ГОЛОСОВЕ ПОВІДОМЛЕННЯ ТРИВОГИ", color = Gold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = speechVoice == "female", onClick = { onSpeechVoice("female") })
+                    Text("Жіночий голос", color = White, modifier = Modifier.weight(1f))
+                    RadioButton(selected = speechVoice == "male", onClick = { onSpeechVoice("male") })
+                    Text("Чоловічий голос", color = White)
+                }
+                OutlinedButton(onClick = onPreviewSpeech, modifier = Modifier.fillMaxWidth()) { Text("ПРОСЛУХАТИ ПРИКЛАД", color = Gold) }
+                Text("Доступність жіночого й чоловічого українських голосів залежить від голосового рушія та встановлених голосових пакетів Android.", color = Muted, fontSize = 10.sp)
             }
         }
         Text("СТАН ПІДКЛЮЧЕНЬ", color = Gold, fontWeight = FontWeight.Bold)
