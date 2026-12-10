@@ -1,21 +1,44 @@
 {
-  "schema_version": 1,
-  "description": "Нормалізований формат регіонального попередження. Не містить координат або маршрутів повітряних цілей.",
-  "example": {
-    "updated_at": "2026-12-08T15:00:00Z",
-    "source_name": "Назва офіційного/авторизованого джерела",
-    "regions": [
+  "schema_version": 2,
+  "description": "Формат спільного агрегатора регіональних повітряних попереджень. Не містить координат, курсів, маршрутів, швидкості або прогнозу часу прибуття повітряних цілей.",
+  "response": {
+    "updated_at": "2026-12-10T09:00:00Z",
+    "stale": false,
+    "partial": true,
+    "available_sources": 1,
+    "configured_sources": 3,
+    "source_status": [
       {
-        "id": "ua-56",
-        "name": "Рівненська область",
-        "status": "alert",
-        "threat_types": ["uav"],
-        "centroid": { "lat": 50.6199, "lon": 26.2516 },
-        "issued_at": "2026-12-08T14:55:00Z"
+        "name": "alerts.in.ua",
+        "ok": true,
+        "stale": false,
+        "http_status": 200,
+        "response_ms": 350,
+        "active_regions": 1,
+        "error": null
+      }
+    ],
+    "alerts": [
+      {
+        "location_oblast": "Рівненська область",
+        "location_title": "Рівненська область",
+        "alert_type": "Повітряна тривога",
+        "started_at": "2026-12-10T08:55:00Z",
+        "sources": [
+          "alerts.in.ua"
+        ],
+        "threat_categories": [
+          "БпЛА"
+        ],
+        "source_count": 1,
+        "agreement": "single_source"
       }
     ]
   },
-  "allowed_status_values": ["alert", "all_clear", "unknown"],
-  "allowed_threat_types": ["missile", "ballistic", "uav", "aviation", "other"],
-  "note": "Приклад структури, а не реальні поточні дані. Центр області використовується лише для приблизної довідкової відстані."
+  "notes": [
+    "Це лише приклад структури, не поточні дані.",
+    "Якщо partial=true, області без активного запису мають статус unknown, а не all_clear.",
+    "Якщо stale=true або сервер повернув помилку, не показувати кеш як актуальний.",
+    "Показувати лише узагальнені типи загроз по регіону; не додавати координати, траєкторії чи позиції об'єктів."
+  ]
 }
