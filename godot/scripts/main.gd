@@ -8,8 +8,10 @@ const MUTED := Color("#AAA69D")
 const ALERT := Color("#D94B4B")
 const SAFE := Color("#3A9D72")
 
-var feed_url := "https://api.alerts.in.ua/v1/alerts/active.json"
-var api_token := ""
+const FEED_URL := "https://udwbrzpezggyhtapihvq.supabase.co/functions/v1/ukraine-alerts-shared"
+const SUPABASE_PUBLISHABLE_KEY := "sb_publishable__bDuCvZn1mwhhgCGxvO59A_s8lc7-i4"
+var feed_partial := false
+var feed_stale := false
 var last_updated := ""
 var source_name := ""
 var regions: Array = []
@@ -19,8 +21,6 @@ var has_user_location := false
 var status_label: Label
 var updated_label: Label
 var region_list: VBoxContainer
-var url_input: LineEdit
-var token_input: LineEdit
 var lat_input: LineEdit
 var lon_input: LineEdit
 var http: HTTPRequest
@@ -90,22 +90,12 @@ func _build_ui() -> void:
 	_style_button(save_location, PANEL)
 	save_location.pressed.connect(_save_location)
 	page.add_child(save_location)
-	page.add_child(_heading("ПІДКЛЮЧЕННЯ ДЖЕРЕЛА"))
+	page.add_child(_heading("АВТОМАТИЧНЕ ДЖЕРЕЛО ДАНИХ"))
 	var api_note := Label.new()
-	api_note.text = "Потрібна HTTPS-адреса офіційного або авторизованого API регіональних тривог. Токен зберігається локально й не має потрапляти до GitHub."
+	api_note.text = "Підключено спільний сервер ТРИВОГА UA. Персональний токен alerts.in.ua зберігається лише в секретах Supabase — у телефоні та APK його немає."
 	api_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	api_note.add_theme_color_override("font_color", MUTED)
 	page.add_child(api_note)
-	url_input = _line_edit("HTTPS URL API")
-	page.add_child(url_input)
-	token_input = _line_edit("API token (якщо потрібен)")
-	token_input.secret = true
-	page.add_child(token_input)
-	var save_api := Button.new()
-	save_api.text = "ЗБЕРЕГТИ НАЛАШТУВАННЯ API"
-	_style_button(save_api, PANEL)
-	save_api.pressed.connect(_save_api)
-	page.add_child(save_api)
 	var disclaimer := Label.new()
 	disclaimer.text = "Застосунок не замінює сирени, ДСНС та повідомлення ОВА. Під час тривоги негайно прямуйте до укриття. Точні координати, курси та маршрути повітряних цілей не відображаються."
 	disclaimer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -116,12 +106,11 @@ func _build_ui() -> void:
 	add_child(http)
 	http.request_completed.connect(_on_feed_completed)
 	refresh_timer = Timer.new()
-	refresh_timer.wait_time = 60.0
+	refresh_timer.wait_time = 45.0
 	refresh_timer.autostart = true
 	add_child(refresh_timer)
 	refresh_timer.timeout.connect(_request_feed)
-	if not api_token.is_empty():
-		_request_feed()
+	_request_feed()
 
 func _panel() -> PanelContainer:
 	var p := PanelContainer.new()
@@ -167,25 +156,11 @@ func _style_button(button: Button, color: Color) -> void:
 func _load_config() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load("user://settings.cfg") == OK:
-		feed_url = str(cfg.get_value("feed", "url", ""))
-		api_token = str(cfg.get_value("feed", "token", ""))
 		user_lat = float(cfg.get_value("location", "lat", 50.6199))
 		user_lon = float(cfg.get_value("location", "lon", 26.2516))
 		has_user_location = bool(cfg.get_value("location", "enabled", false))
-	url_input.text = feed_url
-	token_input.text = api_token
 	lat_input.text = str(user_lat)
 	lon_input.text = str(user_lon)
-
-func _save_api() -> void:
-	feed_url = url_input.text.strip_edges()
-	api_token = token_input.text.strip_edges()
-	var cfg := ConfigFile.new()
-	cfg.load("user://settings.cfg")
-	cfg.set_value("feed", "url", feed_url)
-	cfg.set_value("feed", "token", api_token)
-	cfg.save("user://settings.cfg")
-	updated_label.text = "Налаштування збережено. Натисніть «Оновити дані»."
 
 func _save_location() -> void:
 	if not lat_input.text.is_valid_float() or not lon_input.text.is_valid_float():
@@ -214,23 +189,27 @@ func _show_no_source() -> void:
 	_add_region_message("Немає актуальних даних. Це не означає, що тривоги немає.")
 
 func _request_feed() -> void:
-	if feed_url.is_empty() or not feed_url.begins_with("https://"):
-		updated_label.text = "Спочатку вкажіть HTTPS-адресу авторизованого API."
+	if http == null or http.get_http_client_status() == HTTPClient.STATUS_REQUESTING:
 		return
-	var headers := PackedStringArray(["Accept: application/json"])
-	if not api_token.is_empty():
-		headers.append("Authorization: Bearer " + api_token)
-	var err := http.request(feed_url, headers, HTTPClient.METHOD_GET)
+	var headers := PackedStringArray(["Accept: application/json", "apikey: " + SUPABASE_PUBLISHABLE_KEY])
+	var err := http.request(FEED_URL, headers, HTTPClient.METHOD_GET)
 	if err != OK:
-		updated_label.text = "Не вдалося запустити запит. Код: " + str(err)
+		updated_label.text = "Не вдалося підключитися до сервера. Повторимо автоматично."
 
 func _on_feed_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
-		updated_label.text = "API недоступне або повернуло помилку (%d). Дані не оновлено." % response_code
+		feed_stale = true
+		updated_label.text = "Сервер недоступний (%d). Дані не підтверджені." % response_code
 		return
 	var parsed = JSON.parse_string(body.get_string_from_utf8())
 	if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("alerts") or typeof(parsed["alerts"]) != TYPE_ARRAY:
-		updated_label.text = "Невідомий формат alerts.in.ua. Дані не оновлено."
+		feed_stale = true
+		updated_label.text = "Невідомий формат відповіді. Стан невідомий."
+		return
+	feed_partial = bool(parsed.get("partial", false))
+	feed_stale = bool(parsed.get("stale", false))
+	if feed_stale:
+		updated_label.text = "Джерело повідомило про застарілі дані. Перевірте офіційні сповіщення."
 		return
 	var active_by_region: Dictionary = {}
 	for alert_data in parsed["alerts"]:
@@ -240,22 +219,16 @@ func _on_feed_completed(result: int, response_code: int, _headers: PackedStringA
 		if region_name.is_empty():
 			continue
 		var threat_names: Array[String] = []
-		for threat in alert_data.get("threats", []):
-			if typeof(threat) == TYPE_DICTIONARY:
-				threat_names.append(str(threat.get("threat_type", "other")))
-		if not active_by_region.has(region_name):
-			active_by_region[region_name] = {"status": "alert", "threat_types": threat_names}
-		else:
-			var existing: Dictionary = active_by_region[region_name]
-			for threat_name in threat_names:
-				if not existing["threat_types"].has(threat_name):
-					existing["threat_types"].append(threat_name)
+		for threat in alert_data.get("threat_categories", []):
+			threat_names.append(str(threat))
+		active_by_region[region_name] = {"status": "alert", "threat_types": threat_names}
 	regions = _build_region_statuses(active_by_region)
-	source_name = "alerts.in.ua API"
-	last_updated = Time.get_datetime_string_from_system(true)
-	updated_label.text = "Джерело: %s • Перевірено: %s" % [source_name, last_updated]
+	var available := int(parsed.get("available_sources", 0))
+	var configured := int(parsed.get("configured_sources", 0))
+	source_name = "Спільний сервер • джерел: %d/%d" % [available, configured]
+	last_updated = str(parsed.get("updated_at", Time.get_datetime_string_from_system(true)))
+	updated_label.text = "%s • Оновлено: %s%s" % [source_name, last_updated, " • ЧАСТКОВІ ДАНІ" if feed_partial else ""]
 	_render_regions()
-
 func _build_region_statuses(active_by_region: Dictionary) -> Array:
 	var directory := [
 		["Вінницька область", 49.23, 28.47], ["Волинська область", 50.75, 25.34],
@@ -281,7 +254,7 @@ func _build_region_statuses(active_by_region: Dictionary) -> Array:
 			if str(active_name).to_lower().contains(name.to_lower()) or name.to_lower().contains(str(active_name).to_lower()):
 				matched = active_by_region[active_name]
 				break
-		var status := "alert" if not matched.is_empty() else "all_clear"
+		var status := "alert" if not matched.is_empty() else ("unknown" if feed_partial else "all_clear")
 		var types: Array = matched.get("threat_types", []) if not matched.is_empty() else []
 		result.append({"name": name, "status": status, "threat_types": types, "centroid": {"lat": entry[1], "lon": entry[2]}})
 	return result
@@ -332,8 +305,8 @@ func _render_regions() -> void:
 					distance_label.add_theme_color_override("font_color", GOLD)
 					line.add_child(distance_label)
 		region_list.add_child(row)
-	status_label.text = "Є ТРИВОГИ У %d ОБЛАСТЯХ" % alert_count if alert_count > 0 else "СТАТУСИ ОТРИМАНО • ПЕРЕВІРТЕ ОНОВЛЕННЯ"
-	status_label.add_theme_color_override("font_color", ALERT if alert_count > 0 else SAFE)
+	status_label.text = "Є ТРИВОГИ У %d ОБЛАСТЯХ" % alert_count if alert_count > 0 else ("ЧАСТКОВІ ДАНІ • СТАН НЕ ВСІХ ОБЛАСТЕЙ ВІДОМИЙ" if feed_partial else "АКТИВНИХ ТРИВОГ НЕ ОТРИМАНО")
+	status_label.add_theme_color_override("font_color", ALERT if alert_count > 0 else (GOLD if feed_partial else SAFE))
 
 func _status_text(state: String) -> String:
 	match state:
@@ -345,11 +318,12 @@ func _threat_text(types: Array) -> String:
 	var labels: Array[String] = []
 	for t in types:
 		match str(t):
-			"missile": labels.append("ракетна загроза")
-			"ballistic": labels.append("балістична загроза")
-			"uav": labels.append("БпЛА")
+			"missile", "Ракетна загроза": labels.append("ракетна загроза")
+			"ballistic", "Балістична загроза": labels.append("балістична загроза")
+			"uav", "БпЛА": labels.append("БпЛА")
 			"aviation": labels.append("авіаційна загроза")
-			"other": labels.append("інша загроза")
+			"Керована авіабомба": labels.append("керована авіабомба")
+			"other", "Інша повітряна загроза": labels.append("інша загроза")
 			_: labels.append("не уточнено")
 	return ", ".join(labels) if not labels.is_empty() else "не уточнено"
 
