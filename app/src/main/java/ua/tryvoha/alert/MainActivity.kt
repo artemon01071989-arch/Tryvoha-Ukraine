@@ -284,7 +284,7 @@ private fun RegionScreen(regions: List<Region>) {
                     Column(Modifier.weight(1f)) {
                         Text(r.name, color = White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         if (r.active) Text(r.threats.joinToString(), color = Muted, fontSize = 10.sp)
-                        if (r.active && r.sourceCount > 0) Text("Підтвердження джерел: ${r.sourceCount} • ${when (r.agreement) { "multi_source" -> "кілька джерел"; "single_source" -> "одне джерело"; else -> r.agreement }}", color = Muted, fontSize = 9.sp)
+                        if (r.active && r.sourceCount > 0) Text("Підтвердження джерел: ${r.sourceCount} • ${r.agreement}", color = Muted, fontSize = 9.sp)
                         if (r.sources.isNotEmpty()) Text("Джерела: " + r.sources.joinToString(), color = Muted, fontSize = 9.sp)
                     }
                     Text(if (r.active) "ТРИВОГА" else if (r.known) "СПОКІЙ" else "НЕМАЄ ДАНИХ", color = if (r.active) Red else if (r.known) Green else Muted, fontWeight = FontWeight.Bold, fontSize = 9.sp)
