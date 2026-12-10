@@ -52,8 +52,8 @@ private val Green = Color(0xFF38C98A)
 private const val ALERTS_PROXY_URL = "https://udwbrzpezggyhtapihvq.supabase.co/functions/v1/ukraine-alerts-shared"
 private const val SUPABASE_PUBLISHABLE_KEY = "sb_publishable__bDuCvZn1mwhhgCGxvO59A_s8lc7-i4"
 
-data class Region(val name: String, val active: Boolean = false, val threats: List<String> = emptyList(), val sources: List<String> = emptyList(), val known: Boolean = false)
-data class SourceState(val name: String, val ok: Boolean, val error: String, val count: Int)
+data class Region(val name: String, val active: Boolean = false, val threats: List<String> = emptyList(), val sources: List<String> = emptyList(), val known: Boolean = false, val sourceCount: Int = 0, val agreement: String = "unknown")
+data class SourceState(val name: String, val ok: Boolean, val error: String, val count: Int, val stale: Boolean = false, val httpStatus: Int = 0, val responseMs: Int = 0, val official: Boolean = false)
 
 private val regionNames = listOf(
 "Вінницька область","Волинська область","Дніпропетровська область","Донецька область","Житомирська область",
@@ -139,12 +139,12 @@ private fun TryvohaApp(context: MainActivity) {
             regions = regionNames.map { base ->
                 val match = active.keys.firstOrNull { it.contains(base, true) || base.contains(it, true) }
                 // In a partial response, absence of an alert is not proof of all-clear.
-                Region(base, match != null, match?.let { active[it]?.toList() } ?: emptyList(), match?.let { sourceMap[it]?.toList() } ?: emptyList(), !partialData || match != null)
+                Region(base, match != null, match?.let { active[it]?.toList() } ?: emptyList(), match?.let { sourceMap[it]?.toList() } ?: emptyList(), !partialData || match != null, match?.let { key -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.firstOrNull { it.optString("location_oblast").ifBlank { it.optString("location_title") } == key }?.optInt("source_count", sourceMap[key]?.size ?: 0) } ?: 0, match?.let { key -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.firstOrNull { it.optString("location_oblast").ifBlank { it.optString("location_title") } == key }?.optString("agreement", "unknown") } ?: "unknown")
             }
             val sourceArray = result.optJSONArray("source_status") ?: org.json.JSONArray()
             sources = (0 until sourceArray.length()).mapNotNull { i ->
                 val s = sourceArray.optJSONObject(i) ?: return@mapNotNull null
-                SourceState(s.optString("name"), s.optBoolean("ok"), s.optString("error"), s.optInt("active_regions"))
+                SourceState(s.optString("name"), s.optBoolean("ok"), s.optString("error"), s.optInt("active_regions"), s.optBoolean("stale"), s.optInt("http_status"), s.optInt("response_ms"), s.optBoolean("official"))
             }
             val count = regions.count { it.active }
             status = when {
@@ -283,7 +283,7 @@ private fun RegionScreen(regions: List<Region>) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(r.name, color = White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        if (r.active) Text(r.threats.joinToString(), color = Muted, fontSize = 10.sp)
+                        if (r.active) Text(r.threats.joinToString(), color = Muted, fontSize = 10.sp)\n                        if (r.active && r.sourceCount > 0) Text("Підтвердження джерел: ${r.sourceCount} • ${when (r.agreement) { "multi_source" -> "кілька джерел"; "single_source" -> "одне джерело"; else -> r.agreement }}", color = Muted, fontSize = 9.sp)
                         if (r.sources.isNotEmpty()) Text("Джерела: " + r.sources.joinToString(), color = Muted, fontSize = 9.sp)
                     }
                     Text(if (r.active) "ТРИВОГА" else if (r.known) "СПОКІЙ" else "НЕМАЄ ДАНИХ", color = if (r.active) Red else if (r.known) Green else Muted, fontWeight = FontWeight.Bold, fontSize = 9.sp)
@@ -329,9 +329,9 @@ private fun SourceSummary(sources: List<SourceState>) {
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(s.name, color = White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        if (!s.ok && s.error.isNotBlank()) Text(s.error, color = Muted, fontSize = 9.sp)
+                        Text(buildString { append(if (s.official) "ОФІЦІЙНЕ" else "ДОДАТКОВЕ"); if (s.stale) append(" • ЗАСТАРІЛЕ"); if (s.responseMs > 0) append(" • ${s.responseMs} мс"); if (s.httpStatus > 0) append(" • HTTP ${s.httpStatus}"); if (s.error.isNotBlank()) append(" • ${s.error}") }, color = Muted, fontSize = 9.sp)
                     }
-                    Text(if (s.ok) "ДОСТУПНЕ" else "НЕ ПІДКЛЮЧЕНО", color = if (s.ok) Green else Red, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                    Text(if (!s.ok) "ПОМИЛКА" else if (s.stale) "ЗАСТАРІЛЕ" else "ДОСТУПНЕ", color = if (!s.ok || s.stale) Red else Green, fontSize = 8.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
