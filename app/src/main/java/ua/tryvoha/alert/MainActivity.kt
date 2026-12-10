@@ -135,9 +135,11 @@ private fun TryvohaApp(context: MainActivity) {
                 val src = a.optJSONArray("sources")
                 if (src != null) for (j in 0 until src.length()) sourceMap.getOrPut(name) { linkedSetOf() }.add(src.optString(j))
             }
+            val partialData = result.optBoolean("partial", false)
             regions = regionNames.map { base ->
                 val match = active.keys.firstOrNull { it.contains(base, true) || base.contains(it, true) }
-                Region(base, match != null, match?.let { active[it]?.toList() } ?: emptyList(), match?.let { sourceMap[it]?.toList() } ?: emptyList(), true)
+                // In a partial response, absence of an alert is not proof of all-clear.
+                Region(base, match != null, match?.let { active[it]?.toList() } ?: emptyList(), match?.let { sourceMap[it]?.toList() } ?: emptyList(), !partialData || match != null)
             }
             val sourceArray = result.optJSONArray("source_status") ?: org.json.JSONArray()
             sources = (0 until sourceArray.length()).mapNotNull { i ->
