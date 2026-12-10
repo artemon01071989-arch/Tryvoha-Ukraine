@@ -3,9 +3,10 @@ name: Build Tryvoha Ukraine Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/shared-alerts-api]
     paths:
       - "app/**"
+      - "godot/**"
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/build-android.yml"
